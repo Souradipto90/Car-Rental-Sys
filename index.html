@@ -8,207 +8,300 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <header class="top-bar">
-    <div class="brand">🚗 CAS Car Rental</div>
-    <nav class="mode-tabs">
-      <button type="button" class="tab-btn active" data-view="customer">Book a Car</button>
-      <button type="button" class="tab-btn" data-view="admin">Inventory & Bookings</button>
-      <button type="button" class="tab-btn" data-view="review">Leave Review</button>
-    </nav>
-    <div class="auth-box" id="authBox">
-      <input type="email" id="authEmail" placeholder="Email" />
-      <input type="password" id="authPassword" placeholder="Password" />
-      <button type="button" id="loginBtn">Sign In</button>
-      <button type="button" id="signupBtn" class="secondary">Sign Up</button>
-      <span id="authStatus" class="muted">Guest</span>
-      <button type="button" id="logoutBtn" class="secondary hidden">Logout</button>
+  <!-- HERO LANDING / LOGIN SCREEN (SHOWN WHEN LOGGED OUT) -->
+  <section id="loginScreen" class="hero-screen" aria-label="Welcome and Login">
+    <div class="hero-inner">
+      <p class="hero-eyebrow">HAVE A GOOD DAY!</p>
+
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <h1>Car Rental<br />Software</h1>
+          <button type="button" id="openAuthModalBtn" class="hero-login-btn">Login</button>
+          <p id="heroNotice" class="hero-notice hidden"></p>
+        </div>
+
+        <div class="hero-artwork-wrap">
+          <div class="hero-artwork-frame">
+            <img
+              id="collageImg"
+              src="cars-collage.png"
+              alt="Colorful collection of rental cars"
+              class="hero-artwork-img"
+            />
+            <div id="collageFallback" class="collage-fallback" aria-hidden="true">
+              <div class="cloud c1"></div>
+              <div class="cloud c2"></div>
+              <div class="cloud c3"></div>
+              <div class="car-badge car-1">SUV</div>
+              <div class="car-badge car-2">SEDAN</div>
+              <div class="car-badge car-3">HATCH</div>
+              <div class="car-badge car-4">MUV</div>
+              <div class="car-badge car-5">EV</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="hero-footer-cta">Hop on by logging in.</p>
     </div>
-  </header>
+  </section>
 
-  <div id="banner" class="banner hidden"></div>
-
-  <main class="page-wrap">
-    <!-- CUSTOMER BOOKING VIEW -->
-    <section id="view-customer" class="view-section">
-      <div id="searchPage" class="card narrow">
-        <h1>Rent a Car</h1>
-        <p class="muted">Search available vehicles and book your trip.</p>
-        <label>Pickup Location</label>
-        <input id="location" type="text" placeholder="e.g. Kolkata Airport" />
-        <label>Destination Location</label>
-        <input id="destination" type="text" placeholder="e.g. Salt Lake" />
-        <label>Pickup Date</label>
-        <input id="pickup" type="date" />
-        <label>Return Date</label>
-        <input id="returnDate" type="date" />
-        <button type="button" id="searchCarsBtn">Search Cars</button>
-        <p id="searchError" class="error"></p>
+  <!-- LOGIN / SIGN UP MODAL -->
+  <div id="authModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="authModalTitle">Sign In</h2>
+        <button type="button" id="closeAuthModalBtn" class="icon-close" aria-label="Close login modal">✕</button>
       </div>
+      <p class="muted" id="authModalSubtitle">Sign in with your CAS account to continue.</p>
 
-      <div id="carsPage" class="hidden">
-        <div class="row-between">
-          <h2>Available Cars</h2>
-          <button type="button" class="secondary small-btn" id="backToSearchBtn">← Change Search</button>
+      <form id="authForm">
+        <label for="authEmail">Email</label>
+        <input type="email" id="authEmail" placeholder="you@example.com" required />
+
+        <label for="authPassword">Password</label>
+        <input type="password" id="authPassword" placeholder="Enter your password" required />
+
+        <p id="authModalError" class="error"></p>
+
+        <div class="modal-actions">
+          <button type="submit" id="loginSubmitBtn">Sign In</button>
+          <button type="button" id="signupSubmitBtn" class="secondary">Create Account</button>
         </div>
-        <div id="carsList"></div>
-      </div>
+      </form>
+    </div>
+  </div>
 
-      <div id="bookingPage" class="card narrow hidden">
-        <h2>Confirm Booking</h2>
-        <div id="selectedCarSummary" class="summary-box"></div>
-        <label>Your Name</label>
-        <input id="custName" type="text" placeholder="Enter your name" />
-        <label>Phone Number</label>
-        <input id="custPhone" type="tel" placeholder="Enter phone number" />
-        <button type="button" id="confirmBookingBtn">Confirm Booking</button>
-        <p id="bookingError" class="error"></p>
+  <!-- AUTHENTICATED APP SHELL -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="top-bar">
+      <div class="brand">🚗 Car Rental Software</div>
+      <nav class="mode-tabs" aria-label="Primary Navigation">
+        <button type="button" class="tab-btn active" data-view="customer">Book a Car</button>
+        <button type="button" class="tab-btn admin-only hidden" data-view="admin">Inventory &amp; Bookings</button>
+        <button type="button" class="tab-btn customer-only" data-view="review">Leave Review</button>
+        <button type="button" class="tab-btn admin-only hidden" data-view="admin-reviews">Customer Reviews</button>
+      </nav>
+      <div class="auth-box" id="authBox">
+        <span id="authStatus" class="session-pill">Signed In</span>
+        <button type="button" id="logoutBtn" class="secondary small-btn">Logout</button>
       </div>
+    </header>
 
-      <div id="confirmationPage" class="card narrow hidden center">
-        <div class="check-circle">✓</div>
-        <h2>Booking Confirmed!</h2>
-        <div id="confirmationDetails"></div>
-        <button type="button" id="resetBookingBtn">Book Another Car</button>
-      </div>
-    </section>
+    <div id="banner" class="banner hidden"></div>
 
-    <!-- ADMIN / MANAGER INVENTORY & BOOKINGS VIEW -->
-    <section id="view-admin" class="view-section hidden">
-      <div class="stats-row">
-        <div class="stat"><span>Total Cars</span><strong id="statTotal">0</strong></div>
-        <div class="stat"><span>Available</span><strong id="statAvailable">0</strong></div>
-        <div class="stat"><span>Booked</span><strong id="statBooked">0</strong></div>
-        <div class="stat"><span>Maintenance</span><strong id="statMaintenance">0</strong></div>
-      </div>
-
-      <div class="card">
-        <div class="row-between">
-          <div>
-            <h2>Add / Update Vehicle</h2>
-            <p class="muted">Requires a user with <code>manager</code> or <code>admin</code> role in <code>profiles</code>.</p>
-          </div>
-          <button type="button" id="refreshInventoryBtn" class="secondary small-btn">Refresh</button>
+    <main class="page-wrap">
+      <!-- CUSTOMER BOOKING VIEW -->
+      <section id="view-customer" class="view-section">
+        <div id="searchPage" class="card narrow">
+          <h1>Rent a Car</h1>
+          <p class="muted">Search available vehicles and book your trip.</p>
+          <label for="location">Pickup Location</label>
+          <input id="location" type="text" placeholder="e.g. Kolkata Airport" />
+          <label for="destination">Destination Location</label>
+          <input id="destination" type="text" placeholder="e.g. Salt Lake" />
+          <label for="pickup">Pickup Date</label>
+          <input id="pickup" type="date" />
+          <label for="returnDate">Return Date</label>
+          <input id="returnDate" type="date" />
+          <button type="button" id="searchCarsBtn">Search Cars</button>
+          <p id="searchError" class="error"></p>
         </div>
 
-        <form id="carForm" class="grid-2">
-          <div>
-            <label>Model *</label>
-            <input id="carModel" type="text" placeholder="Innova Crysta" required />
+        <div id="carsPage" class="hidden">
+          <div class="row-between">
+            <h2>Available Cars</h2>
+            <button type="button" class="secondary small-btn" id="backToSearchBtn">← Change Search</button>
           </div>
-          <div>
-            <label>Brand *</label>
-            <input id="carBrand" type="text" placeholder="Toyota" required />
-          </div>
-          <div>
-            <label>Registration No. *</label>
-            <input id="carRegNo" type="text" placeholder="WB01AB1234" required />
-          </div>
-          <div>
-            <label>Category *</label>
-            <select id="carCategory">
-              <option value="Sedan">Sedan</option>
-              <option value="SUV">SUV</option>
-              <option value="Hatchback">Hatchback</option>
-              <option value="MUV">MUV</option>
-              <option value="Electric">Electric</option>
-            </select>
-          </div>
-          <div>
-            <label>Rate Per Day (₹) *</label>
-            <input id="carRate" type="number" min="1" step="0.01" placeholder="1500" required />
-          </div>
-          <div>
-            <label>Status</label>
-            <select id="carStatus">
-              <option value="Available">Available</option>
-              <option value="Booked">Booked</option>
-              <option value="Maintenance">Maintenance</option>
-            </select>
-          </div>
-          <div class="span-2">
-            <button type="submit">Save Car to Supabase</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card mt-20">
-        <h2>Fleet Inventory</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Car</th>
-                <th>Plate</th>
-                <th>Category</th>
-                <th>Rate/Day</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="adminCarsBody"></tbody>
-          </table>
+          <div id="carsList"></div>
         </div>
-      </div>
 
-      <div class="card mt-20">
-        <h2>Recent Bookings & Bills</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Pickup → Destination</th>
-                <th>Days</th>
-                <th>Status</th>
-                <th>Bill / Action</th>
-              </tr>
-            </thead>
-            <tbody id="adminBookingsBody"></tbody>
-          </table>
+        <div id="bookingPage" class="card narrow hidden">
+          <h2>Confirm Booking</h2>
+          <div id="selectedCarSummary" class="summary-box"></div>
+          <label for="custName">Your Name</label>
+          <input id="custName" type="text" placeholder="Enter your name" />
+          <label for="custPhone">Phone Number</label>
+          <input id="custPhone" type="tel" placeholder="Enter phone number" />
+          <button type="button" id="confirmBookingBtn">Confirm Booking</button>
+          <p id="bookingError" class="error"></p>
         </div>
-      </div>
-    </section>
 
-    <!-- POST-RENTAL REVIEW VIEW -->
-    <section id="view-review" class="view-section hidden">
-      <div id="step-1" class="card narrow center">
-        <h2>Your rental period ended. How satisfied are you?</h2>
-        <p class="muted">Share your rating and feedback for your trip.</p>
-        <button type="button" id="give-rating-btn">Give Rating</button>
-      </div>
+        <div id="confirmationPage" class="card narrow hidden center">
+          <div class="check-circle">✓</div>
+          <h2>Booking Confirmed!</h2>
+          <div id="confirmationDetails"></div>
+          <button type="button" id="resetBookingBtn">Book Another Car</button>
+        </div>
+      </section>
 
-      <div id="step-2" class="card narrow hidden">
-        <h2>Submit Your Review</h2>
-        <form id="review-form" novalidate>
-          <label>Your Rating</label>
-          <div class="stars" id="starRow" role="radiogroup" aria-label="Star Rating">
-            <span class="star" data-value="1" tabindex="0">★</span>
-            <span class="star" data-value="2" tabindex="0">★</span>
-            <span class="star" data-value="3" tabindex="0">★</span>
-            <span class="star" data-value="4" tabindex="0">★</span>
-            <span class="star" data-value="5" tabindex="0">★</span>
+      <!-- ADMIN / MANAGER INVENTORY & BOOKINGS VIEW -->
+      <section id="view-admin" class="view-section admin-only hidden">
+        <div class="stats-row">
+          <div class="stat"><span>Total Cars</span><strong id="statTotal">0</strong></div>
+          <div class="stat"><span>Available</span><strong id="statAvailable">0</strong></div>
+          <div class="stat"><span>Booked</span><strong id="statBooked">0</strong></div>
+          <div class="stat"><span>Maintenance</span><strong id="statMaintenance">0</strong></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h2>Add / Update Vehicle</h2>
+              <p class="muted">Restricted to users with <code>admin</code> or <code>manager</code> role in <code>profiles</code>.</p>
+            </div>
+            <button type="button" id="refreshInventoryBtn" class="secondary small-btn">Refresh</button>
           </div>
-          <input type="hidden" id="rating-value" value="0" />
 
-          <label for="rental-id">Rental Reference Code</label>
-          <input type="text" id="rental-id" placeholder="e.g. BOOK-12 or RENT-9921" />
+          <form id="carForm" class="grid-2">
+            <div>
+              <label for="carModel">Model *</label>
+              <input id="carModel" type="text" placeholder="Innova Crysta" required />
+            </div>
+            <div>
+              <label for="carBrand">Brand *</label>
+              <input id="carBrand" type="text" placeholder="Toyota" required />
+            </div>
+            <div>
+              <label for="carRegNo">Registration No. *</label>
+              <input id="carRegNo" type="text" placeholder="WB01AB1234" required />
+            </div>
+            <div>
+              <label for="carCategory">Category *</label>
+              <select id="carCategory">
+                <option value="Sedan">Sedan</option>
+                <option value="SUV">SUV</option>
+                <option value="Hatchback">Hatchback</option>
+                <option value="MUV">MUV</option>
+                <option value="Electric">Electric</option>
+              </select>
+            </div>
+            <div>
+              <label for="carRate">Rate Per Day (₹) *</label>
+              <input id="carRate" type="number" min="1" step="0.01" placeholder="1500" required />
+            </div>
+            <div>
+              <label for="carStatus">Status</label>
+              <select id="carStatus">
+                <option value="Available">Available</option>
+                <option value="Booked">Booked</option>
+                <option value="Maintenance">Maintenance</option>
+              </select>
+            </div>
+            <div class="span-2">
+              <button type="submit">Save Car to Supabase</button>
+            </div>
+          </form>
+        </div>
 
-          <label for="comment">Add Comment</label>
-          <textarea id="comment" rows="4" placeholder="Type your review comments here..."></textarea>
+        <div class="card mt-20">
+          <h2>Fleet Inventory</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Car</th>
+                  <th>Plate</th>
+                  <th>Category</th>
+                  <th>Rate/Day</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="adminCarsBody"></tbody>
+            </table>
+          </div>
+        </div>
 
-          <button type="submit" class="success-btn">Submit Review</button>
-        </form>
-      </div>
+        <div class="card mt-20">
+          <h2>Recent Bookings &amp; Bills</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Pickup → Destination</th>
+                  <th>Days</th>
+                  <th>Status</th>
+                  <th>Bill / Action</th>
+                </tr>
+              </thead>
+              <tbody id="adminBookingsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
-      <div id="step-success" class="card narrow center hidden">
-        <div class="check-circle">✓</div>
-        <h2>Thank You!</h2>
-        <p class="muted">Your rating and review comments have been saved.</p>
-        <button type="button" id="resetReviewBtn" class="secondary">Write Another Review</button>
-      </div>
-    </section>
-  </main>
+      <!-- CUSTOMER POST-RENTAL REVIEW VIEW -->
+      <section id="view-review" class="view-section customer-only">
+        <div id="step-1" class="card narrow center">
+          <h2>Your rental period ended. How satisfied are you?</h2>
+          <p class="muted">Share your rating and feedback for your trip.</p>
+          <button type="button" id="give-rating-btn">Give Rating</button>
+        </div>
+
+        <div id="step-2" class="card narrow hidden">
+          <h2>Submit Your Review</h2>
+          <form id="review-form" novalidate>
+            <label>Your Rating</label>
+            <div class="stars" id="starRow" role="radiogroup" aria-label="Star Rating">
+              <span class="star" data-value="1" tabindex="0">★</span>
+              <span class="star" data-value="2" tabindex="0">★</span>
+              <span class="star" data-value="3" tabindex="0">★</span>
+              <span class="star" data-value="4" tabindex="0">★</span>
+              <span class="star" data-value="5" tabindex="0">★</span>
+            </div>
+            <input type="hidden" id="rating-value" value="0" />
+
+            <label for="rental-id">Rental Reference Code</label>
+            <input type="text" id="rental-id" placeholder="e.g. BOOK-12 or RENT-9921" />
+
+            <label for="comment">Add Comment</label>
+            <textarea id="comment" rows="4" placeholder="Type your review comments here..."></textarea>
+
+            <button type="submit" class="success-btn">Submit Review</button>
+          </form>
+        </div>
+
+        <div id="step-success" class="card narrow hidden center">
+          <div class="check-circle">✓</div>
+          <h2>Thank You!</h2>
+          <p class="muted">Your rating and review comments have been saved.</p>
+          <button type="button" id="resetReviewBtn" class="secondary">Write Another Review</button>
+        </div>
+      </section>
+
+      <!-- ADMIN / MANAGER REVIEWS VIEW -->
+      <section id="view-admin-reviews" class="view-section admin-only hidden">
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h2>Customer Reviews</h2>
+              <p class="muted">Ratings and feedback submitted by customers.</p>
+            </div>
+            <button type="button" id="refreshReviewsBtn" class="secondary small-btn">Refresh</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Rental Code</th>
+                  <th>Rating</th>
+                  <th>Comment</th>
+                  <th>Submitted</th>
+                </tr>
+              </thead>
+              <tbody id="adminReviewsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
   <script src="app.js"></script>
 </body>
 </html>
+
