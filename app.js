@@ -10,10 +10,19 @@ const FALLBACK_CARS = [
 
 let currentUser = null;
 let currentRole = 'guest';
+let isAdmin = false;
 let availableCarsCache = [];
 let selectedCar = null;
 let searchParams = {};
 let selectedRating = 0;
+
+/* --- COLLAGE IMAGE FALLBACK --- */
+const collageImg = document.getElementById('collageImg');
+if (collageImg) {
+  collageImg.addEventListener('error', () => {
+    collageImg.parentElement.classList.add('no-image');
+  });
+}
 
 function showBanner(msg, ok = false) {
   const b = document.getElementById('banner');
@@ -26,16 +35,115 @@ function hideBanner() {
   document.getElementById('banner').classList.add('hidden');
 }
 
-/* --- VIEW SWITCHING --- */
+function setHeroNotice(msg) {
+  const notice = document.getElementById('heroNotice');
+  if (!msg) {
+    notice.textContent = '';
+    notice.classList.add('hidden');
+    return;
+  }
+  notice.textContent = msg;
+  notice.classList.remove('hidden');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/* --- VIEW SWITCHING & ROLE ACCESS --- */
+function selectView(view) {
+  if ((view === 'admin' || view === 'admin-reviews') && !isAdmin) {
+    view = 'customer';
+  }
+  if (view === 'review' && isAdmin) {
+    view = 'admin-reviews';
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === view);
+  });
+
+  document.querySelectorAll('.view-section').forEach(sec => {
+    sec.classList.add('hidden');
+  });
+
+  const target = document.getElementById(`view-${view}`);
+  if (target) target.classList.remove('hidden');
+
+  if (view === 'admin' && isAdmin) {
+    loadAdminData();
+  } else if (view === 'admin-reviews' && isAdmin) {
+    loadAdminReviews();
+  }
+}
+
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const view = btn.dataset.view;
-    document.querySelectorAll('.view-section').forEach(s => s.classList.add('hidden'));
-    document.getElementById(`view-${view}`).classList.remove('hidden');
-    if (view === 'admin') loadAdminData();
+    selectView(btn.dataset.view);
   });
+});
+
+function applyRoleLayout() {
+  const loginScreen = document.getElementById('loginScreen');
+  const appShell = document.getElementById('appShell');
+
+  if (!currentUser) {
+    loginScreen.classList.remove('hidden');
+    appShell.classList.add('hidden');
+    return;
+  }
+
+  loginScreen.classList.add('hidden');
+  appShell.classList.remove('hidden');
+
+  document.querySelectorAll('.admin-only').forEach(el => {
+    el.classList.toggle('hidden', !isAdmin);
+  });
+
+  document.querySelectorAll('.customer-only').forEach(el => {
+    el.classList.toggle('hidden', isAdmin);
+  });
+
+  const activeTab = document.querySelector('.tab-btn.active');
+  const currentView = activeTab ? activeTab.dataset.view : 'customer';
+
+  if (!isAdmin && (currentView === 'admin' || currentView === 'admin-reviews')) {
+    selectView('customer');
+  } else if (isAdmin && currentView === 'review') {
+    selectView('admin-reviews');
+  } else if (isAdmin && currentView === 'admin') {
+    loadAdminData();
+  } else if (isAdmin && currentView === 'admin-reviews') {
+    loadAdminReviews();
+  }
+}
+
+/* --- AUTH MODAL --- */
+const authModal = document.getElementById('authModal');
+const authModalError = document.getElementById('authModalError');
+
+function openAuthModal(mode = 'signin') {
+  authModalError.textContent = '';
+  document.getElementById('authModalTitle').textContent =
+    mode === 'signup' ? 'Create Account' : 'Sign In';
+  authModal.classList.remove('hidden');
+  document.getElementById('authEmail').focus();
+}
+
+function closeAuthModal() {
+  authModal.classList.add('hidden');
+  authModalError.textContent = '';
+}
+
+document.getElementById('openAuthModalBtn').addEventListener('click', () => openAuthModal('signin'));
+document.getElementById('closeAuthModalBtn').addEventListener('click', closeAuthModal);
+
+authModal.addEventListener('click', (e) => {
+  if (e.target === authModal) closeAuthModal();
 });
 
 /* --- SUPABASE AUTH --- */
@@ -43,12 +151,12 @@ async function refreshAuthState() {
   const { data } = await db.auth.getUser();
   currentUser = data?.user || null;
   const statusEl = document.getElementById('authStatus');
-  const logoutBtn = document.getElementById('logoutBtn');
 
   if (!currentUser) {
     currentRole = 'guest';
+    isAdmin = false;
     statusEl.textContent = 'Guest';
-    logoutBtn.classList.add('hidden');
+    applyRoleLayout();
     return;
   }
 
@@ -58,27 +166,51 @@ async function refreshAuthState() {
     .eq('id', currentUser.id)
     .single();
 
-  currentRole = profile?.role || 'customer';
+  currentRole = (profile?.role || 'customer').toLowerCase();
+  isAdmin = currentRole === 'admin' || currentRole === 'manager';
   statusEl.textContent = `${currentUser.email} (${currentRole})`;
-  logoutBtn.classList.remove('hidden');
+  applyRoleLayout();
 }
 
-document.getElementById('loginBtn').addEventListener('click', async () => {
+document.getElementById('authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   hideBanner();
+  authModalError.textContent = '';
+
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPassword').value;
+
   const { error } = await db.auth.signInWithPassword({ email, password });
-  if (error) return showBanner(error.message);
+  if (error) {
+    authModalError.textContent = error.message;
+    return;
+  }
+
+  closeAuthModal();
+  setHeroNotice('');
   await refreshAuthState();
+  selectView('customer');
   showBanner('Signed in successfully.', true);
 });
 
-document.getElementById('signupBtn').addEventListener('click', async () => {
+document.getElementById('signupSubmitBtn').addEventListener('click', async () => {
   hideBanner();
+  authModalError.textContent = '';
+
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPassword').value;
+
+  if (!email || !password) {
+    authModalError.textContent = 'Please enter both email and password.';
+    return;
+  }
+
   const { data, error } = await db.auth.signUp({ email, password });
-  if (error) return showBanner(error.message);
+  if (error) {
+    authModalError.textContent = error.message;
+    return;
+  }
+
   if (data.user) {
     await db.from('profiles').upsert({
       id: data.user.id,
@@ -86,14 +218,22 @@ document.getElementById('signupBtn').addEventListener('click', async () => {
       role: 'customer'
     });
   }
+
+  closeAuthModal();
   await refreshAuthState();
-  showBanner('Account created. Check email if confirmation is enabled.', true);
+  if (currentUser) {
+    selectView('customer');
+    showBanner('Account created and signed in.', true);
+  } else {
+    setHeroNotice('Account created. Check your email if confirmation is enabled, then click Login.');
+  }
 });
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
   await db.auth.signOut();
+  hideBanner();
   await refreshAuthState();
-  showBanner('Signed out.', true);
+  setHeroNotice('You have signed out.');
 });
 
 /* --- CUSTOMER SEARCH & BOOKING --- */
@@ -133,8 +273,8 @@ function renderCustomerCars() {
   list.innerHTML = availableCarsCache.map((car, idx) => `
     <div class="car-card">
       <div>
-        <h3>${car.brand ? car.brand + ' ' : ''}${car.model}</h3>
-        <p class="muted">${car.category} • Plate: ${car.reg_number || 'N/A'}</p>
+        <h3>${escapeHtml(car.brand ? car.brand + ' ' : '')}${escapeHtml(car.model)}</h3>
+        <p class="muted">${escapeHtml(car.category)} • Plate: ${escapeHtml(car.reg_number || car.plate_number || 'N/A')}</p>
         <strong>₹${car.rate_per_day} / day</strong> (Est. ₹${Number(car.rate_per_day) * searchParams.days} for ${searchParams.days} day(s))
       </div>
       <button type="button" onclick="chooseCar(${idx})">Select</button>
@@ -147,9 +287,9 @@ window.chooseCar = function (idx) {
   document.getElementById('carsPage').classList.add('hidden');
   document.getElementById('bookingPage').classList.remove('hidden');
   document.getElementById('selectedCarSummary').innerHTML = `
-    <strong>${selectedCar.brand ? selectedCar.brand + ' ' : ''}${selectedCar.model}</strong><br/>
-    Route: ${searchParams.location} → ${searchParams.destination}<br/>
-    Dates: ${searchParams.pickup} to ${searchParams.returnDate} (${searchParams.days} day(s))<br/>
+    <strong>${escapeHtml(selectedCar.brand ? selectedCar.brand + ' ' : '')}${escapeHtml(selectedCar.model)}</strong><br/>
+    Route: ${escapeHtml(searchParams.location)} → ${escapeHtml(searchParams.destination)}<br/>
+    Dates: ${escapeHtml(searchParams.pickup)} to ${escapeHtml(searchParams.returnDate)} (${searchParams.days} day(s))<br/>
     Total Estimate: <strong>₹${Number(selectedCar.rate_per_day) * searchParams.days}</strong>
   `;
 };
@@ -202,10 +342,10 @@ document.getElementById('confirmBookingBtn').addEventListener('click', async () 
   document.getElementById('bookingPage').classList.add('hidden');
   document.getElementById('confirmationPage').classList.remove('hidden');
   document.getElementById('confirmationDetails').innerHTML = `
-    <p><strong>Reference:</strong> ${bookingRef}</p>
-    <p><strong>Customer:</strong> ${name} (${phone})</p>
-    <p><strong>Vehicle:</strong> ${selectedCar.model}</p>
-    <p><strong>Pickup → Destination:</strong> ${searchParams.location} → ${searchParams.destination}</p>
+    <p><strong>Reference:</strong> ${escapeHtml(bookingRef)}</p>
+    <p><strong>Customer:</strong> ${escapeHtml(name)} (${escapeHtml(phone)})</p>
+    <p><strong>Vehicle:</strong> ${escapeHtml(selectedCar.model)}</p>
+    <p><strong>Pickup → Destination:</strong> ${escapeHtml(searchParams.location)} → ${escapeHtml(searchParams.destination)}</p>
     <p><strong>Total Amount:</strong> ₹${totalAmount}</p>
   `;
 });
@@ -215,8 +355,10 @@ document.getElementById('resetBookingBtn').addEventListener('click', () => {
   document.getElementById('searchPage').classList.remove('hidden');
 });
 
-/* --- ADMIN INVENTORY & BOOKINGS --- */
+/* --- ADMIN / MANAGER INVENTORY & BOOKINGS --- */
 async function loadAdminData() {
+  if (!isAdmin) return;
+
   const { data: cars } = await db.from('cars').select('*').order('id', { ascending: false });
   const list = cars || [];
 
@@ -231,14 +373,14 @@ async function loadAdminData() {
 
   document.getElementById('adminCarsBody').innerHTML = list.map(c => `
     <tr>
-      <td>${c.brand ? c.brand + ' ' : ''}${c.model}</td>
-      <td>${c.reg_number}</td>
-      <td>${c.category}</td>
+      <td>${escapeHtml(c.brand ? c.brand + ' ' : '')}${escapeHtml(c.model)}</td>
+      <td>${escapeHtml(c.reg_number || c.plate_number || '')}</td>
+      <td>${escapeHtml(c.category)}</td>
       <td>₹${c.rate_per_day}</td>
       <td>${c.is_available ? 'Available' : 'Booked'}</td>
       <td><button type="button" class="small-btn secondary" onclick="toggleCarAvail(${c.id}, ${!c.is_available})">Toggle Avail</button></td>
     </tr>
-  `).join('') || '<tr><td colspan="6">No cars in Supabase yet (or sign in as manager/admin).</td></tr>';
+  `).join('') || '<tr><td colspan="6">No cars in Supabase yet.</td></tr>';
 
   const { data: bookings } = await db
     .from('bookings')
@@ -250,11 +392,11 @@ async function loadAdminData() {
     return `
       <tr>
         <td>#${b.id}</td>
-        <td>${b.pickup_location} → ${b.destination_location}</td>
+        <td>${escapeHtml(b.pickup_location)} → ${escapeHtml(b.destination_location)}</td>
         <td>${b.days}</td>
-        <td>${b.status}</td>
+        <td>${escapeHtml(b.status)}</td>
         <td>
-          ${bill ? `${bill.bill_number} (₹${bill.total_amount} - ${bill.payment_status})` : 'No bill'}
+          ${bill ? `${escapeHtml(bill.bill_number)} (₹${bill.total_amount} - ${escapeHtml(bill.payment_status)})` : 'No bill'}
           ${bill && bill.payment_status !== 'paid'
             ? `<button type="button" class="small-btn success-btn" onclick="markBillPaid(${bill.id})">Mark Paid</button>`
             : ''}
@@ -264,11 +406,45 @@ async function loadAdminData() {
   }).join('') || '<tr><td colspan="5">No bookings visible.</td></tr>';
 }
 
+/* --- ADMIN / MANAGER REVIEWS LIST --- */
+async function loadAdminReviews() {
+  if (!isAdmin) return;
+
+  const tbody = document.getElementById('adminReviewsBody');
+  const { data: reviews, error } = await db
+    .from('reviews')
+    .select('*')
+    .order('id', { ascending: false });
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="5">Could not load reviews: ${escapeHtml(error.message)}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = (reviews || []).map(r => {
+    const count = Math.max(0, Math.min(5, Number(r.rating) || 0));
+    const starText = '★'.repeat(count) + '☆'.repeat(5 - count);
+    const created = r.created_at ? new Date(r.created_at).toLocaleString() : '—';
+    return `
+      <tr>
+        <td>#${r.id}</td>
+        <td>${escapeHtml(r.rental_code || '—')}</td>
+        <td><span class="rating-stars" aria-label="${count} out of 5 stars">${starText}</span> (${count}/5)</td>
+        <td>${escapeHtml(r.comment || 'No comment')}</td>
+        <td>${escapeHtml(created)}</td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="5">No customer reviews yet.</td></tr>';
+}
+
 document.getElementById('refreshInventoryBtn').addEventListener('click', loadAdminData);
+document.getElementById('refreshReviewsBtn').addEventListener('click', loadAdminReviews);
 
 document.getElementById('carForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!isAdmin) return showBanner('Admin or manager access required.');
   hideBanner();
+
   const payload = {
     model: document.getElementById('carModel').value.trim(),
     brand: document.getElementById('carBrand').value.trim(),
@@ -286,12 +462,14 @@ document.getElementById('carForm').addEventListener('submit', async (e) => {
 });
 
 window.toggleCarAvail = async function (id, nextAvail) {
+  if (!isAdmin) return;
   const { error } = await db.from('cars').update({ is_available: nextAvail }).eq('id', id);
   if (error) return showBanner(error.message);
   loadAdminData();
 };
 
 window.markBillPaid = async function (billId) {
+  if (!isAdmin) return;
   const { error } = await db
     .from('payments_bills')
     .update({ payment_status: 'paid', paid_at: new Date().toISOString() })
@@ -300,7 +478,7 @@ window.markBillPaid = async function (billId) {
   loadAdminData();
 };
 
-/* --- REVIEW MODULE --- */
+/* --- CUSTOMER REVIEW MODULE --- */
 const stars = document.querySelectorAll('#starRow .star');
 stars.forEach(star => {
   const val = Number(star.dataset.value);
@@ -325,6 +503,8 @@ document.getElementById('give-rating-btn').addEventListener('click', () => {
 document.getElementById('review-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   hideBanner();
+  if (isAdmin) return;
+
   const rating = Number(document.getElementById('rating-value').value);
   const rentalCode = document.getElementById('rental-id').value.trim();
   const comment = document.getElementById('comment').value.trim();
@@ -356,3 +536,4 @@ document.getElementById('resetReviewBtn').addEventListener('click', () => {
 });
 
 refreshAuthState();
+
