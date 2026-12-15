@@ -261,7 +261,19 @@ document.getElementById('searchCarsBtn').addEventListener('click', async () => {
     .select('*')
     .eq('is_available', true);
 
-  availableCarsCache = (!error && cars && cars.length > 0) ? cars : FALLBACK_CARS;
+  if (currentUser) {
+    if (error) {
+      errEl.textContent = `Could not load cars from Supabase: ${error.message}`;
+      return;
+    }
+    if (!cars || cars.length === 0) {
+      errEl.textContent = 'No available cars found in Supabase right now.';
+      return;
+    }
+    availableCarsCache = cars;
+  } else {
+    availableCarsCache = (!error && cars && cars.length > 0) ? cars : FALLBACK_CARS;
+  }
 
   document.getElementById('searchPage').classList.add('hidden');
   document.getElementById('carsPage').classList.remove('hidden');
@@ -284,6 +296,7 @@ function renderCustomerCars() {
 
 window.chooseCar = function (idx) {
   selectedCar = availableCarsCache[idx];
+  document.getElementById('bookingError').textContent = '';
   document.getElementById('carsPage').classList.add('hidden');
   document.getElementById('bookingPage').classList.remove('hidden');
   document.getElementById('selectedCarSummary').innerHTML = `
@@ -308,37 +321,61 @@ document.getElementById('confirmBookingBtn').addEventListener('click', async () 
     errEl.textContent = 'Please enter your name and phone number.';
     return;
   }
+  if (!currentUser) {
+    errEl.textContent = 'You must be signed in to save a booking to Supabase.';
+    return;
+  }
+  if (typeof selectedCar?.id !== 'number') {
+    errEl.textContent = 'Selected vehicle is not a live database record. Please search again.';
+    return;
+  }
   errEl.textContent = '';
+  hideBanner();
 
-  let bookingRef = 'LOCAL-' + Math.floor(10000 + Math.random() * 90000);
   const totalAmount = Number(selectedCar.rate_per_day) * searchParams.days;
 
-  if (currentUser && typeof selectedCar.id === 'number') {
-    const { data: bookingRow, error } = await db
-      .from('bookings')
-      .insert({
-        customer_id: currentUser.id,
-        car_id: selectedCar.id,
-        pickup_location: `${searchParams.location} (${name}, ${phone})`,
-        destination_location: searchParams.destination,
-        days: searchParams.days,
-        status: 'pending'
-      })
-      .select()
-      .single();
+  const { data: bookingRow, error: bookingErr } = await db
+    .from('bookings')
+    .insert({
+      customer_id: currentUser.id,
+      car_id: selectedCar.id,
+      pickup_location: `${searchParams.location} (${name}, ${phone})`,
+      destination_location: searchParams.destination,
+      days: searchParams.days,
+      status: 'pending'
+    })
+    .select()
+    .single();
 
-    if (!error && bookingRow) {
-      bookingRef = `BOOK-${bookingRow.id}`;
-      await db.from('payments_bills').insert({
-        booking_id: bookingRow.id,
-        total_amount: totalAmount,
-        payment_status: 'unpaid',
-        bill_number: `BILL-${bookingRow.id}-${Date.now().toString().slice(-4)}`
-      });
-      await db.from('cars').update({ is_available: false }).eq('id', selectedCar.id);
-    }
+  if (bookingErr || !bookingRow) {
+    errEl.textContent = `Booking failed: ${bookingErr?.message || 'No booking row returned.'}`;
+    return;
   }
 
+  const { error: billErr } = await db.from('payments_bills').insert({
+    booking_id: bookingRow.id,
+    total_amount: totalAmount,
+    payment_status: 'unpaid',
+    bill_number: `BILL-${bookingRow.id}-${Date.now().toString().slice(-4)}`
+  });
+
+  if (billErr) {
+    errEl.textContent = `Booking #${bookingRow.id} saved, but bill creation failed: ${billErr.message}`;
+    return;
+  }
+
+  const { error: carErr } = await db
+    .from('cars')
+    .update({ is_available: false })
+    .eq('id', selectedCar.id);
+
+  if (carErr) {
+    showBanner(`Booking #${bookingRow.id} saved, but car availability update failed: ${carErr.message}`, false);
+  } else {
+    showBanner(`Booking #${bookingRow.id} saved to Supabase.`, true);
+  }
+
+  const bookingRef = `BOOK-${bookingRow.id}`;
   document.getElementById('bookingPage').classList.add('hidden');
   document.getElementById('confirmationPage').classList.remove('hidden');
   document.getElementById('confirmationDetails').innerHTML = `
@@ -351,6 +388,10 @@ document.getElementById('confirmBookingBtn').addEventListener('click', async () 
 });
 
 document.getElementById('resetBookingBtn').addEventListener('click', () => {
+  selectedCar = null;
+  document.getElementById('custName').value = '';
+  document.getElementById('custPhone').value = '';
+  document.getElementById('bookingError').textContent = '';
   document.getElementById('confirmationPage').classList.add('hidden');
   document.getElementById('searchPage').classList.remove('hidden');
 });
@@ -359,7 +400,8 @@ document.getElementById('resetBookingBtn').addEventListener('click', () => {
 async function loadAdminData() {
   if (!isAdmin) return;
 
-  const { data: cars } = await db.from('cars').select('*').order('id', { ascending: false });
+  const { data: cars, error: carsErr } = await db.from('cars').select('*').order('id', { ascending: false });
+  if (carsErr) showBanner(`Could not load cars: ${carsErr.message}`, false);
   const list = cars || [];
 
   const total = list.length;
@@ -382,10 +424,14 @@ async function loadAdminData() {
     </tr>
   `).join('') || '<tr><td colspan="6">No cars in Supabase yet.</td></tr>';
 
-  const { data: bookings } = await db
+  const { data: bookings, error: bookingsErr } = await db
     .from('bookings')
     .select('*, payments_bills(id, total_amount, payment_status, bill_number)')
     .order('id', { ascending: false });
+
+  if (bookingsErr) {
+    showBanner(`Could not load bookings: ${bookingsErr.message}`, false);
+  }
 
   document.getElementById('adminBookingsBody').innerHTML = (bookings || []).map(b => {
     const bill = Array.isArray(b.payments_bills) ? b.payments_bills[0] : b.payments_bills;
@@ -512,17 +558,17 @@ document.getElementById('review-form').addEventListener('submit', async (e) => {
   if (rating < 1 || rating > 5) return showBanner('Please select a 1–5 star rating.');
   if (rentalCode.length < 3) return showBanner('Rental reference code must be at least 3 characters.');
   if (comment.length > 0 && comment.length < 5) return showBanner('Comment must be at least 5 characters or left blank.');
+  if (!currentUser) return showBanner('You must be signed in to submit a review.');
 
-  if (currentUser) {
-    const { error } = await db.from('reviews').insert({
-      rental_code: rentalCode,
-      rating,
-      comment,
-      created_by: currentUser.id
-    });
-    if (error) return showBanner(error.message);
-  }
+  const { error } = await db.from('reviews').insert({
+    rental_code: rentalCode,
+    rating,
+    comment,
+    created_by: currentUser.id
+  });
+  if (error) return showBanner(`Could not submit review: ${error.message}`);
 
+  showBanner('Review saved to Supabase!', true);
   document.getElementById('step-2').classList.add('hidden');
   document.getElementById('step-success').classList.remove('hidden');
 });
@@ -531,6 +577,7 @@ document.getElementById('resetReviewBtn').addEventListener('click', () => {
   document.getElementById('step-success').classList.add('hidden');
   document.getElementById('step-1').classList.remove('hidden');
   document.getElementById('review-form').reset();
+  document.getElementById('rating-value').value = '0';
   selectedRating = 0;
   stars.forEach(s => s.classList.remove('active'));
 });
